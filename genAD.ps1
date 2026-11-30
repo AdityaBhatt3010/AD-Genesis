@@ -24,6 +24,7 @@ else {
 }
 
 $Global:Domain = $domain.DNSRoot
+$Global:Domain = $domain.DNSRoot.split(".")[0]
 $Global:NetBIOSDomain = $domain.NetBIOSName
 $script:ADServer = $domain.PDCEmulator
 $script:ManagedDescription = "Created by genAD.ps1"
@@ -175,13 +176,23 @@ function CreateADUser {
     $lastname = $parts[1]
 
     $username = Get-LabUsername -Name $name
+
+    if ( $userObject.kerberoastable ){
+        $username = $name
+    }
+    
     $samAccountName = $username
     $principalname = "$username@$Global:Domain"
 
     # Create AD user
     New-ADUser -Name $name -GivenName $firstname -Surname $lastname -SamAccountName $samAccountName -UserPrincipalName $principalname -AccountPassword (ConvertTo-SecureString $password -AsPlainText -Force) -Enabled $true -Description $script:ManagedDescription -Server $script:ADServer -ErrorAction Stop
-
+     
     Write-Host "Created AD user: $username" -ForegroundColor Green
+
+    if ( $userObject.kerberoastable ){
+        $spn = $userObject.kerberoastable.spn
+        $setspn -a $spn/$username.$Global:Domain $Global:BaseDomain\username
+    }
 
     # Add user to assigned AD groups
     foreach ($groupName in @($userObject.groups)) {
@@ -221,6 +232,11 @@ function RemoveADUser {
     $name = $userObject.name
     $username = Get-LabUsername -Name $name
 
+    if ( $userObject.kerberoastable ){
+        $username = $name
+        $setspn -D $spn/$username.$Global:Domain $Global:BaseDomain\username
+    }
+    
     $user = Get-ADUser -Identity $username -Server $script:ADServer -Properties Description -ErrorAction SilentlyContinue
 
     if (!$user) {
