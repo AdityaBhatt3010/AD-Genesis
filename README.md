@@ -3,17 +3,17 @@
 
 > Generate identities. Provision the domain. Assign privileges. Manage endpoints.
 
-ADGenesis is a PowerShell-based Active Directory automation project designed to generate domain users and security groups, provision them within an existing Active Directory environment, assign group memberships, and manage local Administrator access across multiple domain-joined Windows workstations.
+AD Genesis is a PowerShell-based Active Directory automation project designed to generate domain users and security groups, provision them within an existing Active Directory environment, assign group memberships, and manage local Administrator access across multiple domain-joined Windows workstations. It also supports configuring designated Kerberoastable service accounts through Service Principal Name (SPN) registration and removal.
 
-Built around a JSON-driven workflow, ADGenesis uses a central Management Client (MC) to orchestrate operations across a Domain Controller (DC) and multiple Workstations (WS).
+Built around a JSON-driven workflow, AD Genesis uses a central Management Client (MC) to orchestrate operations across a Domain Controller (DC) and multiple Workstations (WS).
 
-<img width="1672" height="941" alt="AD Genesis" src="https://github.com/user-attachments/assets/fa22fabb-af49-4a2e-843a-f2b9de718c93" /> <br/>
+![](AD/6/Cover.png) <br/>
 
 ---
 
 ## Overview
 
-ADGenesis automates two major stages of Active Directory lab management:
+AD Genesis automates two major stages of Active Directory lab management:
 
 ### 1. Configuration Generation — `randomDomain.ps1`
 
@@ -27,6 +27,8 @@ Generates randomized:
 
 The generated configuration is exported as a JSON file, separating data generation from actual AD provisioning.
 
+**Note:** `randomDomain.ps1` does not generate or configure Kerberoastable service accounts. These accounts are manually defined in the JSON configuration.
+
 ### 2. Active Directory Provisioning — `genAD.ps1`
 
 Consumes the generated JSON and performs the provisioning operations:
@@ -35,7 +37,8 @@ Consumes the generated JSON and performs the provisioning operations:
 - Creates enabled domain user accounts.
 - Assigns users to their designated AD groups.
 - Adds selected domain users to local Administrators groups on specified workstations.
-- Supports removal of generated users, groups, and workstation memberships through Undo mode.
+- Registers Service Principal Names (SPNs) for designated Kerberoastable service accounts.
+- Supports removal of generated users, groups, SPNs, and workstation memberships through Undo mode.
 
 All provisioning operations are initiated from the Management Client.
 
@@ -65,13 +68,175 @@ All provisioning operations are initiated from the Management Client.
 | DC Selection | Supports specifying a Domain Controller. |
 | AD Group Creation | Creates Global Security groups. |
 | AD User Creation | Creates enabled domain user accounts. |
-| Username Generation | Generates usernames using the first character of the first name followed by the last name. |
+| Username Generation | Generates usernames using the first character of the first name followed by the last name for regular users. |
+| Kerberoastable Username Handling | Uses the complete configured account name as the username for designated Kerberoastable service accounts. |
 | Group Membership | Adds users to their configured AD groups. |
 | Local Administrator Assignment | Adds domain users to the local Administrators group on specified workstations. |
 | Remote Execution | Uses PowerShell Remoting to perform workstation operations directly from MC. |
 | Credential Support | Accepts optional workstation credentials. |
-| Undo Mode | Removes generated users, groups, and configured local administrator memberships. |
+| Kerberoastable Service Accounts | Supports configuring designated service accounts through optional JSON-based configuration. |
+| SPN Registration | Registers the configured Service Principal Name against the corresponding service account. |
+| SPN Removal | Removes the configured SPN during service-account deprovisioning. |
+| Undo Mode | Removes generated users, groups, SPNs, and configured local administrator memberships. |
 | Managed Object Identification | Uses a description marker to identify objects created by the script. |
+
+---
+
+## Kerberoasting Support
+
+AD Genesis introduces support for configuring Kerberoastable service accounts through JSON-driven SPN management.
+
+Kerberoasting is an Active Directory attack technique that involves requesting Kerberos service tickets (TGS) for accounts associated with Service Principal Names (SPNs). These tickets can subsequently be extracted and subjected to offline password-cracking attempts.
+
+AD Genesis allows designated users to be configured as Kerberoastable service accounts by specifying an optional `kerberoastable` property in the JSON configuration.
+
+Unlike regular domain users, these service accounts use their complete configured name as their username rather than the standard first-initial + surname convention.
+
+### 1. JSON Configuration
+
+The following example configures an FTP service account:
+
+```json
+{
+    "domain": "Adi.com",
+    "users": [
+        {
+            "name": "ftp svc",
+            "password": "qwerty",
+            "kerberoastable": {
+                "spn": "ftp"
+            }
+        }
+    ]
+}
+```
+
+The `kerberoastable` property is optional and contains the SPN service class to be registered for the designated account.
+
+![](AD/6/15.png)
+
+### 2. Username Generation
+
+AD Genesis uses two different username-generation approaches depending on the user configuration.
+
+**Regular domain users**
+
+For normal users, the username is generated using the first character of the first name followed by the complete last name.
+
+Example:
+
+| Full Name | Generated Username |
+|---|---|
+| Benjamin Wright | `bwright` |
+| Aditya Young | `ayoung` |
+| Olivia King | `oking` |
+
+**Kerberoastable service accounts**
+
+For users containing the `kerberoastable` property, the username is set to the complete configured name.
+
+Example:
+
+| Configured Name | Username |
+|---|---|
+| ftp svc | `ftp svc` |
+| http svc | `http svc` |
+
+This distinction is intentional. Dedicated service accounts do not follow the regular domain-user naming convention.
+
+### 3. SPN Registration
+
+During user provisioning, AD Genesis checks whether the user configuration contains the `kerberoastable` property.
+
+If present:
+
+1. The complete configured name is used as the username.
+2. The specified SPN service class is retrieved from the JSON configuration.
+3. The SPN is registered against the corresponding AD user account.
+
+The SPN follows this format:
+
+```text
+<SPN>/<username>.<DNSDomain>
+```
+
+For the FTP service account:
+
+```text
+ftp/ftp svc.Adi.com
+```
+
+The registration is performed using Windows `setspn` functionality.
+
+Example:
+
+```powershell
+setspn -S "ftp/ftp svc.Adi.com" "Adi\ftp svc"
+```
+
+The `-S` parameter checks for duplicate SPNs before registration.
+
+**Actual provisioning output:**
+
+```text
+Created AD user: ftp svc
+
+Registering ServicePrincipalNames for CN=ftp svc,CN=Users,DC=Adi,DC=com
+    ftp/ftp svc.Adi.com
+
+Updated object
+```
+
+### 4. SPN Verification
+
+Verify the registered SPNs on the Domain Controller:
+
+```powershell
+setspn -L "ftp svc"
+```
+
+Alternatively, query Active Directory:
+
+```powershell
+Get-ADUser -Identity "ftp svc" -Properties ServicePrincipalName |
+Select-Object -ExpandProperty ServicePrincipalName
+```
+
+Expected output:
+
+```text
+ftp/ftp svc.Adi.com
+```
+
+### 5. Kerberoasting Demonstration
+
+Once the SPN is registered, the configured service account can be used in an isolated lab to demonstrate Kerberoasting.
+
+For example, using Impacket:
+
+```bash
+GetUserSPNs.py Adi.com/username -dc-ip DC_IP -request
+```
+
+The resulting Kerberos service ticket can be saved and subjected to offline password-cracking demonstrations in the authorized lab environment.
+
+**Note:** SPN registration makes an account associated with a Kerberos service principal. Kerberoastability does not automatically imply that the account's password can be recovered.
+
+### 6. SPN Removal
+
+During Undo operations, AD Genesis checks whether the user was configured as Kerberoastable.
+
+If present, the associated SPN is removed before the corresponding AD user account is deleted.
+
+Example:
+
+```powershell
+setspn -D "ftp/ftp svc.Adi.com" "Adi\ftp svc"
+```
+
+This ensures that service-account SPN configuration is also handled during deprovisioning.
+
+**Important:** Kerberoastable service accounts are manually configured in `AD_Schema.json`. `randomDomain.ps1` does not generate, modify, or manage the Kerberoasting configuration.
 
 ---
 
@@ -103,9 +268,9 @@ The Management Client acts as the central orchestration point.
        │ AD Users        │       │  │ WS1 │ │ WS2 │    │
        │ AD Groups       │       │  └─────┘ └─────┘    │
        │ Memberships     │       │        ┌─────┐      │
-       │                 │       │        │ WS3 │      │
-       └─────────────────┘       │        └─────┘      │
-                                 └─────────────────────┘
+       │ SPNs            │       │        │ WS3 │      │
+       │                 │       │        └─────┘      │
+       └─────────────────┘       └─────────────────────┘
 ```
 
 ### Machine Responsibilities
@@ -120,7 +285,7 @@ The Management Client acts as the central orchestration point.
 
 ### Communication Flow
 
-ADGenesis uses two independent communication paths:
+AD Genesis uses two independent communication paths:
 
 **MC → DC**
 
@@ -128,6 +293,7 @@ ADGenesis uses two independent communication paths:
 - RSAT.
 - AD user and group operations.
 - Domain discovery and validation.
+- SPN registration and removal.
 
 **MC → WS**
 
@@ -142,7 +308,7 @@ The workstation operations are initiated directly from MC rather than being rela
 ## Project Structure
 
 ```text
-ADGenesis/
+AD-Genesis/
 │
 ├── README.md
 ├── .gitignore
@@ -268,21 +434,22 @@ Repeat on the other workstations using `WS2` and `WS3`.
 
 Ensure each workstation uses the Domain Controller as its DNS server.
 
-Verify & Set DNS resolution:
+Verify DNS resolution:
 
 ```powershell
 Resolve-DnsName DC1.Adi.com
 ```
 
 ```powershell
-Get-DnsClientServerAddress 
+Get-DnsClientServerAddress
 ```
 
-Now, set the Interface Index of Ethernet0 to ServerAddess of DC's IP.
+Now, set the Interface Index of Ethernet0 to the Server Address of DC's IP.
 
 ```powershell
-Set-DnsClientServerAddress -InterfaceIndex 13 -ServerAdress IP
+Set-DnsClientServerAddress -InterfaceIndex 13 -ServerAddresses IP
 ```
+
 Join the domain:
 
 ```powershell
@@ -426,7 +593,7 @@ Configure TrustedHosts on WS1 and WS2:
 Set-Item WSMan:\localhost\Client\TrustedHosts -Value "DC1.Adi.com"
 ```
 
-![](AD/6/10ILostCountLol.png) 
+![](AD/6/10ILostCountLol.png)
 
 ### Establish a Remote Session with DC
 
@@ -557,6 +724,8 @@ Get-Content .\output\domain.json
 
 Review the generated users, groups, passwords, and workstation assignments before proceeding with provisioning.
 
+If you want to configure Kerberoastable service accounts, add them manually to the JSON configuration. `randomDomain.ps1` does not generate these entries.
+
 ### Step 3 — Provisioning Through PowerShell Remoting
 
 First, establish a remote session with the DC:
@@ -617,6 +786,8 @@ Feel free to fork the repository and contribute a better solution!
 
 ![](AD/6/11.png) <br/>
 
+---
+
 ## JSON Structure
 
 The generated configuration follows this general structure:
@@ -634,7 +805,7 @@ The generated configuration follows this general structure:
     ],
     "users": [
         {
-            "name": "Aditya Bhatt",
+            "name": "Benjamin Wright",
             "password": "ExamplePassword",
             "groups": [
                 "IT"
@@ -651,12 +822,23 @@ The generated configuration follows this general structure:
                 "Finance"
             ],
             "local_admin": []
+        },
+        {
+            "name": "ftp svc",
+            "password": "ExampleServicePassword",
+            "groups": [],
+            "local_admin": [],
+            "kerberoastable": {
+                "spn": "ftp"
+            }
         }
     ]
 }
 ```
 
 This is an illustrative schema. Actual names, passwords, and group assignments are generated from the datasets in `data/`.
+
+The `kerberoastable` property is manually added to designated service accounts. It is not generated by `randomDomain.ps1`.
 
 ### Understanding `local_admin`
 
@@ -668,6 +850,35 @@ This is an illustrative schema. Actual names, passwords, and group assignments a
 | `[]` | User has no workstation local Administrator assignment. |
 
 A local Administrator assignment is limited to the specified workstation and is not equivalent to Domain Admin membership.
+
+### Understanding `kerberoastable`
+
+| JSON configuration | Meaning |
+|---|---|
+| Property absent | Regular domain-user provisioning. |
+| `"kerberoastable": {"spn": "ftp"}` | Uses the complete configured account name as the username and registers the FTP SPN. |
+| `"kerberoastable": {"spn": "http"}` | Uses the complete configured account name as the username and registers the HTTP SPN. |
+
+For example:
+
+```json
+{
+    "name": "ftp svc",
+    "password": "ExamplePassword",
+    "kerberoastable": {
+        "spn": "ftp"
+    }
+}
+```
+
+Results in:
+
+```text
+Username: ftp svc
+SPN: ftp/ftp svc.Adi.com
+```
+
+This special handling ensures that designated service accounts retain their explicitly configured names rather than being converted into regular user naming conventions.
 
 ---
 
@@ -710,6 +921,33 @@ Adi\jsmith
 Adi\jdoe
 ```
 
+### Verify Kerberoastable Service Accounts
+
+Check the service account's username:
+
+```powershell
+Get-ADUser -Identity "ftp svc" -Properties SamAccountName
+```
+
+Verify its registered SPNs:
+
+```powershell
+setspn -L "ftp svc"
+```
+
+Alternatively:
+
+```powershell
+Get-ADUser -Identity "ftp svc" -Properties ServicePrincipalName |
+Select-Object -ExpandProperty ServicePrincipalName
+```
+
+Expected SPN:
+
+```text
+ftp/ftp svc.Adi.com
+```
+
 ### Test Local Administrator Access
 
 Now, let's verify the assigned privileges by logging in with one of the accounts configured as a local Administrator.
@@ -726,7 +964,7 @@ We can now open Terminal or PowerShell with elevated privileges on WS1 without a
 
 ## Undo Operations
 
-ADGenesis includes an Undo mode in `genAD.ps1`.
+AD Genesis includes an Undo mode in `genAD.ps1`.
 
 When executed with `-Undo`, the script:
 
@@ -734,9 +972,11 @@ When executed with `-Undo`, the script:
 2. Checks whether each user exists.
 3. Verifies that the user carries the script-generated description marker.
 4. Removes configured local Administrator memberships from the specified workstations.
-5. Removes the generated AD user.
-6. Iterates through the generated groups.
-7. Removes groups carrying the script-generated description marker.
+5. Checks whether the user has a `kerberoastable` configuration.
+6. Removes the associated SPN for designated Kerberoastable service accounts.
+7. Removes the generated AD user.
+8. Iterates through the generated groups.
+9. Removes groups carrying the script-generated description marker.
 
 The management marker is:
 
@@ -754,6 +994,8 @@ This helps prevent accidental removal of unrelated AD objects.
 
 Keep the original JSON configuration until cleanup is complete.
 
+For Kerberoastable service accounts, the original JSON configuration must retain the account name and SPN service class so that the corresponding SPN can be removed before deleting the account.
+
 ---
 
 ## Security Considerations
@@ -766,6 +1008,9 @@ Keep the original JSON configuration until cleanup is complete.
 - Use least-privilege accounts wherever possible.
 - Review workstation assignments before provisioning or cleanup.
 - Do not run against production infrastructure without a separate security and operational review.
+- Kerberoastable service accounts should use strong, unique passwords.
+- Avoid using privileged accounts as service accounts.
+- Review registered SPNs and service-account configurations regularly.
 
 ---
 
@@ -778,6 +1023,11 @@ Keep the original JSON configuration until cleanup is complete.
 - Undo relies on the original JSON configuration and the script-generated description marker.
 - If a workstation is unavailable during cleanup, its local Administrator membership may require separate verification and removal.
 - Undo does not restore pre-existing state outside the configured objects and memberships.
+- Kerberoastable service accounts must be manually configured in the JSON file.
+- `randomDomain.ps1` does not generate or modify Kerberoastable service-account configurations.
+- Kerberoastable accounts use their complete configured name as their username, unlike regular domain users.
+- SPN registration requires a valid SPN configuration and successful registration against the intended account.
+- SPN cleanup depends on the original JSON configuration being available.
 
 ---
 
@@ -791,7 +1041,7 @@ GitHub: [@AdityaBhatt3010](https://github.com/AdityaBhatt3010)
 
 <div align="center">
 
-**ADGenesis**
+**AD Genesis**
 
 *Build the domain. Shape the identities. Control the endpoints.*
 
