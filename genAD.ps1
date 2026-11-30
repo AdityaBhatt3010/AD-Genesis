@@ -24,7 +24,7 @@ else {
 }
 
 $Global:Domain = $domain.DNSRoot
-$Global:Domain = $domain.DNSRoot.split(".")[0]
+$Global:BaseDomain = $domain.DNSRoot.split(".")[0]
 $Global:NetBIOSDomain = $domain.NetBIOSName
 $script:ADServer = $domain.PDCEmulator
 $script:ManagedDescription = "Created by genAD.ps1"
