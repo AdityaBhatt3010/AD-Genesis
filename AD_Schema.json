@@ -1,0 +1,126 @@
+{
+    "domain":  "Adi.com",
+    "users":  [
+                  {
+                      "local_admin":  [
+                                          "WS1",
+                                          "WS2"
+                                      ],
+                      "groups":  [
+                                     "Support"
+                                 ],
+                      "name":  "Benjamin Wright",
+                      "password":  "qwerty"
+                  },
+                  {
+                      "local_admin":  [
+
+                                      ],
+                      "groups":  [
+                                     "Operations"
+                                 ],
+                      "name":  "Aditya Young",
+                      "password":  "Company123"
+                  },
+                  {
+                      "local_admin":  [
+
+                                      ],
+                      "groups":  [
+                                     "Operations"
+                                 ],
+                      "name":  "Olivia King",
+                      "password":  "summer2024"
+                  },
+                  {
+                      "local_admin":  [
+
+                                      ],
+                      "groups":  [
+                                     "Support"
+                                 ],
+                      "name":  "Jane Allen",
+                      "password":  "Secret123"
+                  },
+                  {
+                      "local_admin":  [
+
+                                      ],
+                      "groups":  [
+                                     "Support"
+                                 ],
+                      "name":  "Sophia Hall",
+                      "password":  "monkey"
+                  },
+                  {
+                      "local_admin":  [
+
+                                      ],
+                      "groups":  [
+                                     "Operations"
+                                 ],
+                      "name":  "Alexander Martin",
+                      "password":  "000000"
+                  },
+                  {
+                      "local_admin":  [
+                                          "WS1",
+                                          "WS2"
+                                      ],
+                      "groups":  [
+                                     "Operations"
+                                 ],
+                      "name":  "Mia Bhatt",
+                      "password":  "111111"
+                  },
+                  {
+                      "local_admin":  [
+                                          "WS1",
+                                          "WS2"
+                                      ],
+                      "groups":  [
+                                     "Support"
+                                 ],
+                      "name":  "Ava Anderson",
+                      "password":  "Admin@123"
+                  },
+                  {
+                      "local_admin":  [
+                                          "WS1",
+                                          "WS2"
+                                      ],
+                      "groups":  [
+                                     "Operations"
+                                 ],
+                      "name":  "Sarah Harris",
+                      "password":  "guest123"
+                  },
+                  {
+                      "local_admin":  [
+
+                                      ],
+                      "groups":  [
+                                     "Operations"
+                                 ],
+                      "name":  "Henry Walker",
+                      "password":  "Password123"
+                  },
+                  {
+                      "name":  "http svc",
+                      "password":  "qwerty"
+                      "kerberoastable":  {
+				                  "spn":"http"
+				          }
+              ],
+    "groups":  [
+                   {
+                       "name":  "Operations"
+                   },
+                   {
+                       "name":  "Support"
+                   },
+                   {
+                       "name":  "HR"
+                   }
+               ]
+}
